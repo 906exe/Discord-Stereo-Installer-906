@@ -6,6 +6,7 @@ use crate::backup::{self, BackupEntry};
 use crate::clients;
 use crate::config;
 use crate::fix;
+use crate::phoenix;
 use crate::process;
 use crate::state::{self, Settings};
 use crate::util::{self, Level, Reporter};
@@ -127,6 +128,8 @@ enum Op {
     Check(usize),
     Rollback { index: usize, entry: BackupEntry },
     EqApo { index: usize },
+    PhoenixPatch,
+    PhoenixRestore,
     SaveInstaller,
 }
 
@@ -150,6 +153,8 @@ fn run_op(op: Op, settings: &Settings, rep: &GuiReporter) -> Result<(), String> 
             fix::run_eq_apo_button(index, settings, rep);
             Ok(())
         }
+        Op::PhoenixPatch => fix::run_phoenix_patch(settings, rep),
+        Op::PhoenixRestore => fix::run_phoenix_restore(rep),
         Op::SaveInstaller => {
             fix::save_installer_copy(rep, false);
             Ok(())
@@ -200,6 +205,7 @@ pub struct StereoApp {
     update_color: Color32,
     installer_label: String,
     installer_label_color: Color32,
+    phoenix_targets: Vec<phoenix::PhoenixTarget>,
 }
 
 impl StereoApp {
@@ -226,6 +232,7 @@ impl StereoApp {
             update_color: TEXT_SECONDARY,
             installer_label: String::new(),
             installer_label_color: TEXT_SECONDARY,
+            phoenix_targets: phoenix::scan_targets(),
         };
         app.tick_running_check();
         app.refresh_headers(false);
@@ -408,6 +415,7 @@ impl StereoApp {
         if done {
             self.rx = None;
             self.busy = false;
+            self.phoenix_targets = phoenix::scan_targets();
             self.refresh_headers(true);
             self.last_running_check = Instant::now() - Duration::from_secs(10);
         }
@@ -647,6 +655,102 @@ impl StereoApp {
             if changed {
                 self.save_current_settings();
             }
+        });
+
+        ui.add_space(6.0);
+
+        // ---- Phoenix (Rust) client group ----
+        group_frame().show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Phoenix (Rust) Client")
+                        .color(TEXT_PRIMARY)
+                        .size(12.5),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .add_enabled(!self.busy, egui::Button::new(RichText::new("Refresh").size(11.0)))
+                        .clicked()
+                    {
+                        self.phoenix_targets = phoenix::scan_targets();
+                    }
+                });
+            });
+            ui.add_space(2.0);
+            if self.phoenix_targets.is_empty() {
+                ui.label(
+                    RichText::new("No phoenix-2.0.* build found (discord_media_core.dll)")
+                        .size(11.5)
+                        .color(TEXT_SECONDARY),
+                );
+            } else {
+                for t in &self.phoenix_targets {
+                    let color = match t.state {
+                        phoenix::TargetState::Patched(_) => PRIMARY,
+                        phoenix::TargetState::Stock => WARNING,
+                        _ => TEXT_SECONDARY,
+                    };
+                    ui.label(
+                        RichText::new(format!("{} — {}", t.label(), phoenix::state_text(t)))
+                            .monospace()
+                            .size(11.5)
+                            .color(color),
+                    );
+                }
+            }
+            ui.add_space(4.0);
+            let mut changed = false;
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Bitrate").size(12.0).color(TEXT_PRIMARY));
+                let mut kbps = (self.settings.phoenix_bitrate / 1000)
+                    .clamp(phoenix::MIN_BITRATE / 1000, phoenix::MAX_BITRATE / 1000);
+                if ui
+                    .add(
+                        egui::DragValue::new(&mut kbps)
+                            .range(64..=510)
+                            .speed(1)
+                            .suffix(" kbps"),
+                    )
+                    .changed()
+                {
+                    self.settings.phoenix_bitrate = (kbps * 1000)
+                        .clamp(phoenix::MIN_BITRATE, phoenix::MAX_BITRATE);
+                    changed = true;
+                }
+                changed |= ui
+                    .checkbox(
+                        &mut self.settings.phoenix_raw,
+                        RichText::new("Raw audio (no AEC/NS/AGC/Krisp — use headphones)")
+                            .size(12.0)
+                            .color(TEXT_PRIMARY),
+                    )
+                    .changed();
+            });
+            if changed {
+                self.save_current_settings();
+            }
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.add_enabled_ui(!self.busy && !self.phoenix_targets.is_empty(), |ui| {
+                    let patch = egui::Button::new(
+                        RichText::new("Patch Phoenix").size(12.5).strong().color(TEXT_PRIMARY),
+                    )
+                    .fill(PRIMARY)
+                    .corner_radius(egui::CornerRadius::same(4));
+                    if ui.add_sized([150.0, 30.0], patch).clicked() {
+                        self.save_current_settings();
+                        self.spawn_op(Op::PhoenixPatch);
+                    }
+                    let restore = egui::Button::new(
+                        RichText::new("Restore Phoenix").size(12.5).strong().color(TEXT_PRIMARY),
+                    )
+                    .fill(SECONDARY)
+                    .corner_radius(egui::CornerRadius::same(4));
+                    if ui.add_sized([150.0, 30.0], restore).clicked() {
+                        self.spawn_op(Op::PhoenixRestore);
+                    }
+                });
+            });
         });
 
         ui.add_space(6.0);
@@ -992,7 +1096,7 @@ pub fn run_gui() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(config::APP_TITLE)
-            .with_inner_size([560.0, 800.0])
+            .with_inner_size([560.0, 920.0])
             .with_resizable(false)
             .with_maximize_button(false),
         ..Default::default()

@@ -8,6 +8,7 @@ use crate::clients::{
 };
 use crate::config;
 use crate::download;
+use crate::phoenix;
 use crate::process;
 use crate::state::{self, Settings, UpdatedClient};
 use crate::util::{self, Level, Reporter};
@@ -566,7 +567,87 @@ fn missing_voice_report(rep: &dyn Reporter, no_voice: &[String], no_modules: &[S
 // --------------------------------------------------------------------------
 
 /// Start Fix button.
-pub fn run_start_fix(index: usize, settings: &Settings, rep: &dyn Reporter) -> Result<(), String> {
+// --------------------------------------------------------------------------
+// Phoenix (Rust) Discord support
+// --------------------------------------------------------------------------
+
+fn phoenix_targets_for_client(index: usize) -> Vec<phoenix::PhoenixTarget> {
+    let Some(def) = client_def(index) else {
+        return Vec::new();
+    };
+    let all = phoenix::scan_targets();
+    if let Some(ch) = phoenix::channel_for_client_index(index) {
+        return all.into_iter().filter(|t| t.channel == ch).collect();
+    }
+    // Modded entries (BetterDiscord/Vencord/...) share the Stable install.
+    let Some(base) = clients::get_real_client_path(&def) else {
+        return Vec::new();
+    };
+    let want = base.to_string_lossy().to_ascii_lowercase();
+    let local = config::local_appdata();
+    all.into_iter()
+        .filter(|t| {
+            let ch_dir = local.join(phoenix::CHANNELS[t.channel].dir);
+            ch_dir.to_string_lossy().to_ascii_lowercase() == want
+        })
+        .collect()
+}
+
+fn start_first_phoenix_target(targets: &[phoenix::PhoenixTarget], rep: &dyn Reporter) {
+    for t in targets {
+        if process::processes_under(&t.dir).is_empty() && phoenix::start_target(t) {
+            rep.log(
+                &format!("[OK] Discord started (Phoenix {})", t.channel_name),
+                Level::LimeGreen,
+            );
+            return;
+        }
+    }
+}
+
+/// Patches every detected `phoenix-2.0.*/discord_media_core.dll`.
+pub fn run_phoenix_patch(settings: &Settings, rep: &dyn Reporter) -> Result<(), String> {
+    let targets = phoenix::scan_targets();
+    if targets.is_empty() {
+        rep.log(
+            "[X] No Phoenix (Rust) Discord installation found (phoenix-2.0.*)",
+            Level::Red,
+        );
+        return Ok(());
+    }
+    let opt = phoenix::options_from_settings(settings);
+    rep.log("=== PHOENIX (RUST) STEREO FIX ===", Level::Blue);
+    let sum = phoenix::patch_targets(&targets, opt, rep);
+    if settings.auto_start_discord && sum.ok > 0 {
+        rep.log("", Level::White);
+        rep.log("Starting Discord (Phoenix)...", Level::Blue);
+        start_first_phoenix_target(&targets, rep);
+    }
+    if sum.failed > 0 {
+        return Err(format!("Phoenix patch failed for {} build(s)", sum.failed));
+    }
+    Ok(())
+}
+
+/// Restores every detected Phoenix build from its `.stock.bak`.
+pub fn run_phoenix_restore(rep: &dyn Reporter) -> Result<(), String> {
+    let targets = phoenix::scan_targets();
+    if targets.is_empty() {
+        rep.log(
+            "[X] No Phoenix (Rust) Discord installation found (phoenix-2.0.*)",
+            Level::Red,
+        );
+        return Ok(());
+    }
+    rep.log("=== PHOENIX (RUST) RESTORE ===", Level::Blue);
+    let sum = phoenix::restore_targets(&targets, rep);
+    if sum.failed > 0 {
+        return Err(format!("Phoenix restore failed for {} build(s)", sum.failed));
+    }
+    Ok(())
+}
+
+fn run_start_fix_legacy(index: usize, settings: &Settings, rep: &dyn Reporter) -> Result<(), String> {
     let _td = TempWorkDir::new();
     let Some(def) = client_def(index) else {
         rep.log("[X] Invalid client selection", Level::Red);
@@ -717,8 +798,54 @@ pub fn run_start_fix(index: usize, settings: &Settings, rep: &dyn Reporter) -> R
     Ok(())
 }
 
+/// Start Fix button: legacy Electron voice module plus Phoenix (Rust) builds.
+pub fn run_start_fix(index: usize, settings: &Settings, rep: &dyn Reporter) -> Result<(), String> {
+    let phoenix_targets = phoenix_targets_for_client(index);
+    let has_legacy = client_def(index)
+        .and_then(|def| clients::get_real_client_path(&def))
+        .map(|bp| clients::find_discord_app_path(&bp).voice_exists)
+        .unwrap_or(false);
+
+    let mut legacy_settings = settings.clone();
+    if !phoenix_targets.is_empty() {
+        // Phoenix owns the launch when both layouts coexist.
+        legacy_settings.auto_start_discord = false;
+    }
+    let legacy = if has_legacy || phoenix_targets.is_empty() {
+        run_start_fix_legacy(index, &legacy_settings, rep)
+    } else {
+        Ok(())
+    };
+
+    let ph = if phoenix_targets.is_empty() {
+        phoenix::RunSummary::default()
+    } else {
+        rep.log("", Level::White);
+        rep.log("=== PHOENIX (RUST) STEREO FIX ===", Level::Blue);
+        let opt = phoenix::options_from_settings(settings);
+        let sum = phoenix::patch_targets(&phoenix_targets, opt, rep);
+        if settings.auto_start_discord && sum.ok > 0 {
+            rep.log("", Level::White);
+            rep.log("Starting Discord (Phoenix)...", Level::Blue);
+            start_first_phoenix_target(&phoenix_targets, rep);
+        }
+        sum
+    };
+
+    if legacy.is_err() && ph.found > 0 && ph.failed == 0 && ph.ok > 0 {
+        return Ok(());
+    }
+    if let Err(e) = legacy {
+        return Err(e);
+    }
+    if ph.failed > 0 {
+        return Err(format!("Phoenix patch failed for {} build(s)", ph.failed));
+    }
+    Ok(())
+}
+
 /// Fix All button.
-pub fn run_fix_all(settings: &Settings, rep: &dyn Reporter) -> Result<(), String> {
+fn run_fix_all_legacy(settings: &Settings, rep: &dyn Reporter) -> Result<(), String> {
     let td = TempWorkDir::new();
     rep.log("=== FIX ALL DISCORD CLIENTS ===", Level::Blue);
     rep.log("Scanning for installed clients...", Level::Cyan);
@@ -916,6 +1043,50 @@ pub fn run_fix_all(settings: &Settings, rep: &dyn Reporter) -> Result<(), String
                 "Successfully fixed all {fixed} Discord client(s)!\n\nOriginal modules preserved for each client."
             ),
         );
+    }
+    Ok(())
+}
+
+/// Fix All button: every legacy Electron client plus every Phoenix build.
+pub fn run_fix_all(settings: &Settings, rep: &dyn Reporter) -> Result<(), String> {
+    let phoenix_targets = phoenix::scan_targets();
+    let mut legacy_settings = settings.clone();
+    if !phoenix_targets.is_empty() {
+        legacy_settings.auto_start_discord = false;
+    }
+    let legacy_clients = clients::get_installed_clients();
+    let legacy = if legacy_clients.is_empty()
+        && corrupted_official_clients().is_empty()
+        && !phoenix_targets.is_empty()
+    {
+        Ok(())
+    } else {
+        run_fix_all_legacy(&legacy_settings, rep)
+    };
+
+    let ph = if phoenix_targets.is_empty() {
+        phoenix::RunSummary::default()
+    } else {
+        rep.log("", Level::White);
+        rep.log("=== PHOENIX (RUST) STEREO FIX ===", Level::Blue);
+        let opt = phoenix::options_from_settings(settings);
+        let sum = phoenix::patch_targets(&phoenix_targets, opt, rep);
+        if settings.auto_start_discord && sum.ok > 0 {
+            rep.log("", Level::White);
+            rep.log("Starting Discord (Phoenix)...", Level::Blue);
+            start_first_phoenix_target(&phoenix_targets, rep);
+        }
+        sum
+    };
+
+    if legacy.is_err() && ph.found > 0 && ph.failed == 0 && ph.ok > 0 {
+        return Ok(());
+    }
+    if let Err(e) = legacy {
+        return Err(e);
+    }
+    if ph.failed > 0 {
+        return Err(format!("Phoenix patch failed for {} build(s)", ph.failed));
     }
     Ok(())
 }
@@ -1240,6 +1411,7 @@ pub fn run_check_only(rep: &dyn Reporter) -> i32 {
     util::log_info("Starting in CheckOnly mode");
     let ic = clients::get_installed_clients();
     let corrupted = corrupted_official_clients();
+    let phoenix_targets = phoenix::scan_targets();
     if !corrupted.is_empty() && ic.is_empty() {
         rep.log(
             &format!("[!] Detected {} corrupted Discord installation(s):", corrupted.len()),
@@ -1254,45 +1426,56 @@ pub fn run_check_only(rep: &dyn Reporter) -> i32 {
         rep.log("", Level::White);
         rep.log("    Run without -CheckOnly flag to attempt automatic repair.", Level::White);
         rep.log("    Or run in GUI mode for guided repair.", Level::White);
-        return 1;
+        if phoenix_targets.is_empty() {
+            return 1;
+        }
     }
-    if ic.is_empty() {
-        return report_no_clients(rep);
-    }
-    rep.log("Checking Discord versions...", Level::White);
     let mut needs_fix = false;
-    for ci in &ic {
-        match state::check_discord_updated(&ci.path, &ci.name) {
-            Some(uc) if uc.updated => {
-                rep.log(
-                    &format!(
-                        "[UPDATE] {}: v{} -> v{}",
-                        ci.name.trim(),
-                        uc.old_version.unwrap_or_default(),
-                        uc.new_version.unwrap_or_default()
-                    ),
-                    Level::White,
-                );
-                needs_fix = true;
+    if ic.is_empty() {
+        if phoenix_targets.is_empty() {
+            return report_no_clients(rep);
+        }
+    } else {
+        rep.log("Checking Discord versions...", Level::White);
+        for ci in &ic {
+            match state::check_discord_updated(&ci.path, &ci.name) {
+                Some(uc) if uc.updated => {
+                    rep.log(
+                        &format!(
+                            "[UPDATE] {}: v{} -> v{}",
+                            ci.name.trim(),
+                            uc.old_version.unwrap_or_default(),
+                            uc.new_version.unwrap_or_default()
+                        ),
+                        Level::White,
+                    );
+                    needs_fix = true;
+                }
+                Some(uc) if uc.last_fix_date.is_some() => {
+                    let lf = util::parse_backup_date(&uc.last_fix_date.clone().unwrap_or_default());
+                    let when = lf
+                        .map(|d| d.format("%b %d").to_string())
+                        .unwrap_or_else(|| "unknown date".to_string());
+                    rep.log(
+                        &format!(
+                            "[OK] {}: v{} (fixed: {when})",
+                            ci.name.trim(),
+                            uc.current_version.unwrap_or_default()
+                        ),
+                        Level::White,
+                    );
+                }
+                _ => {
+                    rep.log(&format!("[NEW] {}: Never fixed", ci.name.trim()), Level::White);
+                    needs_fix = true;
+                }
             }
-            Some(uc) if uc.last_fix_date.is_some() => {
-                let lf = util::parse_backup_date(&uc.last_fix_date.clone().unwrap_or_default());
-                let when = lf
-                    .map(|d| d.format("%b %d").to_string())
-                    .unwrap_or_else(|| "unknown date".to_string());
-                rep.log(
-                    &format!(
-                        "[OK] {}: v{} (fixed: {when})",
-                        ci.name.trim(),
-                        uc.current_version.unwrap_or_default()
-                    ),
-                    Level::White,
-                );
-            }
-            _ => {
-                rep.log(&format!("[NEW] {}: Never fixed", ci.name.trim()), Level::White);
-                needs_fix = true;
-            }
+        }
+    }
+    if !phoenix_targets.is_empty() {
+        let ps = phoenix::report_status(&phoenix_targets, rep);
+        if ps.needs_fix {
+            needs_fix = true;
         }
     }
     if needs_fix { 1 } else { 0 }
@@ -1409,7 +1592,7 @@ fn silent_repair_corrupted(rep: &dyn Reporter, corrupt: &[(ClientDef, PathBuf)])
 }
 
 /// `-Silent` mode.
-pub fn run_silent(settings: &Settings, fix_client: Option<&str>, rep: &dyn Reporter) -> i32 {
+fn run_silent_legacy(settings: &Settings, fix_client: Option<&str>, rep: &dyn Reporter) -> i32 {
     util::log_info("Starting in Silent mode");
     let mut ic = clients::get_installed_clients();
     let corrupted = corrupted_official_clients();
@@ -1594,4 +1777,72 @@ pub fn run_silent(settings: &Settings, fix_client: Option<&str>, rep: &dyn Repor
     }
     rep.log(&format!("Fixed {fixed} of {} client(s)", uc.len()), Level::White);
     0
+}
+
+/// `-Silent` mode: legacy Electron pass plus Phoenix (Rust) pass.
+pub fn run_silent(settings: &Settings, fix_client: Option<&str>, rep: &dyn Reporter) -> i32 {
+    let phoenix_targets =
+        phoenix::filter_by_client_name(phoenix::scan_targets(), fix_client.unwrap_or(""));
+    let mut legacy_settings = settings.clone();
+    if !phoenix_targets.is_empty() {
+        legacy_settings.auto_start_discord = false;
+    }
+    let has_legacy = !clients::get_installed_clients().is_empty();
+    let filter_active = fix_client.is_some_and(|f| !f.trim().is_empty());
+    let legacy_code = if !has_legacy && !phoenix_targets.is_empty() {
+        0
+    } else {
+        run_silent_legacy(&legacy_settings, fix_client, rep)
+    };
+
+    let mut ph = phoenix::RunSummary::default();
+    if !phoenix_targets.is_empty() {
+        let opt = phoenix::options_from_settings(settings);
+        let todo: Vec<phoenix::PhoenixTarget> = if filter_active {
+            phoenix_targets.clone()
+        } else {
+            phoenix_targets
+                .iter()
+                .filter(|t| {
+                    !matches!(t.state, phoenix::TargetState::Patched(o) if o == opt)
+                        || phoenix::was_updated(t).is_some()
+                })
+                .cloned()
+                .collect()
+        };
+        if !todo.is_empty() {
+            rep.log("", Level::White);
+            rep.log(
+                &format!("=== PHOENIX (RUST) STEREO FIX ({} build(s)) ===", todo.len()),
+                Level::Blue,
+            );
+            ph = phoenix::patch_targets(&todo, opt, rep);
+            if ph.failed > 0 {
+                util::log_error(&format!("Phoenix silent fix failed for {} build(s)", ph.failed));
+            }
+        }
+    }
+
+    if settings.auto_start_discord && !phoenix_targets.is_empty() {
+        if let Some(t) = phoenix_targets
+            .iter()
+            .find(|t| process::processes_under(&t.dir).is_empty())
+        {
+            if phoenix::start_target(t) {
+                rep.log("[OK] Discord started (Phoenix)", Level::LimeGreen);
+            } else {
+                util::log_warn("Auto-start Phoenix Discord failed in silent mode");
+            }
+        }
+    }
+
+    let phoenix_ok = ph.found > 0 && ph.failed == 0;
+    let mut code = legacy_code;
+    if phoenix_ok && code != 0 && (!has_legacy || filter_active) {
+        code = 0;
+    }
+    if ph.failed > 0 {
+        code = 1;
+    }
+    code
 }

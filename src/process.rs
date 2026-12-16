@@ -63,7 +63,7 @@ fn is_discord_update_exe(exe: &Path) -> bool {
         .any(|needle| s.contains(needle))
 }
 
-fn kill_pid(pid: u32) {
+pub fn kill_pid(pid: u32) {
     // Same mechanism sysinfo uses on Windows: taskkill /F /PID.
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -73,6 +73,54 @@ fn kill_pid(pid: u32) {
         .arg(pid.to_string())
         .creation_flags(CREATE_NO_WINDOW)
         .output();
+}
+
+/// True when `exe` lives inside `dir` (case-insensitive, path-boundary aware).
+fn exe_is_under(exe: &Path, dir: &Path) -> bool {
+    let mut base = dir.to_string_lossy().to_ascii_lowercase();
+    while base.ends_with('\\') || base.ends_with('/') {
+        base.pop();
+    }
+    let exe = exe.to_string_lossy().to_ascii_lowercase();
+    exe.starts_with(&base) && exe.as_bytes().get(base.len()) == Some(&b'\\')
+}
+
+/// Running processes whose executable sits under `dir` (Phoenix build dir).
+pub fn processes_under(dir: &Path) -> Vec<ProcInfo> {
+    snapshot()
+        .into_iter()
+        .filter(|p| p.exe.as_ref().is_some_and(|e| exe_is_under(e, dir)))
+        .collect()
+}
+
+/// Terminates every process running from `dir` and waits up to 5 s for the
+/// files to unlock. Returns true when none remain.
+pub fn stop_processes_under(dir: &Path) -> bool {
+    let kill_all = |procs: &[ProcInfo]| {
+        for p in procs {
+            kill_pid(p.pid);
+        }
+    };
+    let procs = processes_under(dir);
+    if procs.is_empty() {
+        return true;
+    }
+    kill_all(&procs);
+    std::thread::sleep(Duration::from_millis(250));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let remaining = processes_under(dir);
+        if remaining.is_empty() {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            kill_all(&remaining);
+            std::thread::sleep(Duration::from_millis(250));
+            return processes_under(dir).is_empty();
+        }
+        kill_all(&remaining);
+        std::thread::sleep(Duration::from_millis(200));
+    }
 }
 
 /// Kills one pass over the matching processes. Returns true if anything was

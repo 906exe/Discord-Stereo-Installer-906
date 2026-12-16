@@ -10,6 +10,7 @@ mod config;
 mod download;
 mod fix;
 mod gui;
+mod phoenix;
 mod process;
 mod state;
 mod util;
@@ -37,9 +38,11 @@ fn print_help() {
     println!("Stereo Installer 906 — Rust Edition — Made by 906");
     println!("Usage: stereo-installer-906.exe [-Silent] [-CheckOnly] [-FixClient <name>] [-Help]");
     println!();
-    println!("  -Silent              Auto-fix all clients without GUI");
+    println!("  -Silent              Auto-fix all clients without GUI (legacy + Phoenix)");
     println!("  -CheckOnly           Check if Discord has updated since the last fix");
     println!("  -FixClient <name>    Only fix clients whose name contains <name>");
+    println!("  -PatchPhoenix        Patch every Phoenix (Rust) Discord build and exit");
+    println!("  -RestorePhoenix      Restore every Phoenix build from its .stock.bak and exit");
     println!("  -Help                Show this help");
 }
 
@@ -48,6 +51,8 @@ fn main() {
     let mut silent = false;
     let mut check_only = false;
     let mut help = false;
+    let mut patch_phoenix = false;
+    let mut restore_phoenix = false;
     let mut fix_client: Option<String> = None;
 
     let mut i = 0;
@@ -57,6 +62,8 @@ fn main() {
         match lower.as_str() {
             "-silent" | "--silent" | "/silent" => silent = true,
             "-checkonly" | "--check-only" | "/checkonly" => check_only = true,
+            "-patchphoenix" | "--patch-phoenix" => patch_phoenix = true,
+            "-restorephoenix" | "--restore-phoenix" => restore_phoenix = true,
             "-help" | "--help" | "-h" | "/?" => help = true,
             "-fixclient" | "--fix-client" => {
                 if i + 1 < args.len() {
@@ -81,6 +88,29 @@ fn main() {
     }
 
     let rep = ConsoleReporter;
+
+    if patch_phoenix {
+        let settings = state::load_settings();
+        let code = match fix::run_phoenix_patch(&settings, &rep) {
+            Ok(()) => 0,
+            Err(e) => {
+                rep.log(&format!("[X] {e}"), Level::Red);
+                1
+            }
+        };
+        std::process::exit(code);
+    }
+
+    if restore_phoenix {
+        let code = match fix::run_phoenix_restore(&rep) {
+            Ok(()) => 0,
+            Err(e) => {
+                rep.log(&format!("[X] {e}"), Level::Red);
+                1
+            }
+        };
+        std::process::exit(code);
+    }
 
     if check_only {
         let code = fix::run_check_only(&rep);

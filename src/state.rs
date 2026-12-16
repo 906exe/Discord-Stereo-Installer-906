@@ -27,6 +27,18 @@ pub struct Settings {
     pub fix_eq_apo: bool,
     #[serde(rename = "AutoFixOnDiscordUpdate")]
     pub auto_fix_on_discord_update: bool,
+    #[serde(rename = "PhoenixBitrate", default = "default_phoenix_bitrate")]
+    pub phoenix_bitrate: u32,
+    #[serde(rename = "PhoenixRaw", default = "default_phoenix_raw")]
+    pub phoenix_raw: bool,
+}
+
+fn default_phoenix_bitrate() -> u32 {
+    crate::phoenix::DEFAULT_BITRATE
+}
+
+fn default_phoenix_raw() -> bool {
+    true
 }
 
 impl Default for Settings {
@@ -40,6 +52,8 @@ impl Default for Settings {
             silent_startup: false,
             fix_eq_apo: false,
             auto_fix_on_discord_update: true,
+            phoenix_bitrate: default_phoenix_bitrate(),
+            phoenix_raw: default_phoenix_raw(),
         }
     }
 }
@@ -120,6 +134,21 @@ pub fn save_fix_state(client_name: &str, version: &str) {
         },
     );
     save_state_map(&map);
+}
+
+/// Last saved fix entry for a client key (used by the Phoenix updater check).
+pub fn get_last_fix(client_name: &str) -> Option<StateEntry> {
+    load_state_map()
+        .get(&util::sanitize_client_key(client_name))
+        .cloned()
+}
+
+pub fn clear_fix_state(client_name: &str) {
+    let mut map = load_state_map();
+    let key = util::sanitize_client_key(client_name);
+    if map.remove(&key).is_some() {
+        save_state_map(&map);
+    }
 }
 
 #[derive(Clone, Debug, Default)]

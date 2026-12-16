@@ -2,7 +2,7 @@
 
 **One-click stereo audio restoration for Discord. Native Windows binary, written in Rust, made by 906.**
 
-[![Version](https://img.shields.io/badge/Version-1.0.0-10B981?style=flat-square)](https://github.com/906exe/Discord-Stereo-Installer-906/releases/latest)
+[![Version](https://img.shields.io/badge/Version-1.1.0-10B981?style=flat-square)](https://github.com/906exe/Discord-Stereo-Installer-906/releases/latest)
 [![Platform](https://img.shields.io/badge/Platform-Windows-0078D6?style=flat-square)](#)
 [![Language](https://img.shields.io/badge/Language-Rust%202024-DEA584?style=flat-square)](https://www.rust-lang.org/)
 [![GUI](https://img.shields.io/badge/GUI-egui%200.38-22D3EE?style=flat-square)](https://github.com/emilk/egui)
@@ -16,6 +16,7 @@ Stereo Installer 906 is a native **Rust** reimplementation of the Discord stereo
 - Written in **Rust (edition 2024)**, compiled as a single `.exe`
 - Rebuilt interface: graphite-night palette, emerald/cyan accents, 906 branding
 - Same core workflow: download voice modules → back up → patch → verify → rollback
+- **Phoenix (Rust) Discord support**: patches `phoenix-2.0.*\discord_media_core.dll` directly (signature scan + Opus encoder hook in a `.text` code cave, `.stock.bak` backup, set bitrate up to 510 kbps, optional Raw audio)
 - Voice module data and EQ APO `settings.json` are fetched from the `ProdHallow/voice-backup` data repository
 
 ---
@@ -51,6 +52,8 @@ cargo build --release
 stereo-installer-906.exe -Silent
 stereo-installer-906.exe -CheckOnly
 stereo-installer-906.exe -Silent -FixClient "Stable"
+stereo-installer-906.exe -PatchPhoenix
+stereo-installer-906.exe -RestorePhoenix
 stereo-installer-906.exe -Help
 ```
 
@@ -84,6 +87,7 @@ stereo-installer-906.exe -Help
 - 👁️ **High DPI Ready** — Scales correctly on 4K/1440p monitors
 - 🎛️ **EQ APO Fix** — One-click solution for EQ APO compatibility (fixes ALL clients)
 - 🔧 **Auto-Repair** — Automatically reinstalls corrupted Discord installations
+- 🦀 **Phoenix (Rust) Client** — Patches the new Discord `phoenix-2.0.*` voice engine (`discord_media_core.dll`), with bitrate control (64–510 kbps), Raw audio toggle, stock backup and one-click restore
 - 🦀 **Pure Rust** — Single native executable, no PowerShell required
 
 ---
@@ -99,9 +103,11 @@ stereo-installer-906.exe -Help
 | **Check** | Compare installed Discord version with the last fixed version |
 | **Verify Fix** | MD5-compare the active voice module against original/backups |
 | **Apply EQ APO Fix Only** | Replace Discord's `settings.json` with the EQ APO-compatible one |
+| **Patch Phoenix** | Patch every `phoenix-2.0.*\discord_media_core.dll` with the selected bitrate / Raw audio setting (also done automatically by Start Fix and Fix All) |
+| **Restore Phoenix** | Restore `discord_media_core.dll` from its `.stock.bak` and delete the backup |
 | **Save Installer** | Copy the running exe to `%APPDATA%\StereoInstaller906\stereo-installer-906.exe` |
 
-**GUI options:** check for installer updates, auto-apply updates, create startup shortcut, run silently on startup, auto-fix when Discord updates, auto-start Discord after fixing, fix EQ APO.
+**GUI options:** check for installer updates, auto-apply updates, create startup shortcut, run silently on startup, auto-fix when Discord updates, auto-start Discord after fixing, fix EQ APO. Phoenix panel: bitrate (64–510 kbps, default 448), Raw audio (disables AEC/NS/AGC/Krisp — use headphones), target status (`not patched` / `patched · 448 kbps + raw audio` / `modified`).
 
 ---
 
@@ -122,10 +128,18 @@ stereo-installer-906.exe -Help
 
 ## 📋 Changelog
 
+### v1.1.0 — Phoenix (Rust) Discord support
+- Added native `phoenix-2.0.*\discord_media_core.dll` patcher (PE64 parser, 17 signature sites + variants, Opus encoder hook blob in a `.text` code cave, layout checks, bitrate 64–510 kbps, Raw audio)
+- Backup/restore via `discord_media_core.dll.stock.bak`, atomic swap and marker detection (`YVQ+FY5\x01` + bitrate + raw flag)
+- Start Fix / Fix All / Silent / CheckOnly now handle Phoenix builds alongside the legacy Electron `discord_voice.node` path
+- GUI: Phoenix panel with per-build state, bitrate, Raw audio toggle, **Patch Phoenix** and **Restore Phoenix** buttons
+- `-FixClient` accepts channel names (`Stable`, `PTB`, `Canary`, `Development`, `Phoenix`)
+
 ### v1.0.0 — Rust Edition (by 906)
 - Complete Rust port of the installer workflow: Start Fix, Fix All, Verify, Check, Rollback, EQ APO, Auto-Repair
 - New native GUI built with `eframe`/`egui` 0.38 — graphite-night theme, emerald/cyan accents, 906 branding
 - CLI modes: `-Silent`, `-CheckOnly`, `-FixClient <name>`, `-Help`
+- Phoenix CLI: `-PatchPhoenix`, `-RestorePhoenix`
 - Background worker thread with channel-based logging, progress bar and modal confirmations
 - Native backup validation, MD5 verification and rotating/permanent backup stores
 - One-line PowerShell bootstrap and `.bat` launcher for quick install
