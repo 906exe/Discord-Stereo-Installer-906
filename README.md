@@ -2,7 +2,7 @@
 
 **One-click stereo audio restoration for Discord. Native Windows binary, written in Rust, made by 906.**
 
-[![Version](https://img.shields.io/badge/Version-1.0.0-10B981?style=flat-square)](https://github.com/906/Discord-Stereo-Installer-906/releases/latest)
+[![Version](https://img.shields.io/badge/Version-1.0.0-10B981?style=flat-square)](https://github.com/906exe/Discord-Stereo-Installer-906/releases/latest)
 [![Platform](https://img.shields.io/badge/Platform-Windows-0078D6?style=flat-square)](#)
 [![Language](https://img.shields.io/badge/Language-Rust%202024-DEA584?style=flat-square)](https://www.rust-lang.org/)
 [![GUI](https://img.shields.io/badge/GUI-egui%200.38-22D3EE?style=flat-square)](https://github.com/emilk/egui)
@@ -27,17 +27,17 @@ Stereo Installer 906 is a native **Rust** reimplementation of the Discord stereo
 Press `Win + R`, paste this, and hit Enter:
 
 ```
-powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/906/Discord-Stereo-Installer-906/main/install.ps1 | iex"
+powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/906exe/Discord-Stereo-Installer-906/main/install.ps1 | iex"
 ```
 
 **Option 2: Download**
 
-Download [Stereo Installer 906.bat](https://github.com/906/Discord-Stereo-Installer-906/releases/latest) and double-click to run.
+Download [Stereo Installer 906.bat](https://github.com/906exe/Discord-Stereo-Installer-906/releases/latest) and double-click to run.
 
 **Option 3: Build from source (Rust)**
 
 ```powershell
-git clone https://github.com/906/Discord-Stereo-Installer-906.git
+git clone https://github.com/906exe/Discord-Stereo-Installer-906.git
 cd Discord-Stereo-Installer-906
 cargo build --release
 .\target\release\stereo-installer-906.exe
@@ -134,7 +134,7 @@ stereo-installer-906.exe -Help
 
 ## 📦 Source Code
 
-This repository: [906/Discord-Stereo-Installer-906](https://github.com/906/Discord-Stereo-Installer-906)
+This repository: [906exe/Discord-Stereo-Installer-906](https://github.com/906exe/Discord-Stereo-Installer-906)
 
 Voice module data source: [ProdHallow/voice-backup](https://github.com/ProdHallow/voice-backup)
 

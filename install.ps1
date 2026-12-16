@@ -1,7 +1,7 @@
 # Stereo Installer 906 - Rust Edition - one-line bootstrap.
 # Downloads the latest release binary and launches it with any arguments passed through.
 $ErrorActionPreference = 'Stop'
-$repo = '906/Discord-Stereo-Installer-906'
+$repo = '906exe/Discord-Stereo-Installer-906'
 $asset = 'stereo-installer-906.exe'
 $dir = Join-Path $env:LOCALAPPDATA 'StereoInstaller906'
 $exe = Join-Path $dir $asset
