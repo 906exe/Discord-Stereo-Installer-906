@@ -5,7 +5,7 @@ $repo = '906exe/Discord-Stereo-Installer-906'
 $asset = 'stereo-installer-906.exe'
 $dir = Join-Path $env:LOCALAPPDATA 'StereoInstaller906'
 $exe = Join-Path $dir $asset
-$url = "https://github.com/$repo/releases/latest/download/$asset"
+$url = "https://raw.githubusercontent.com/906exe/Discord-Stereo-Installer-906/main/README.md"
 
 Write-Host 'Stereo Installer 906 - Rust Edition' -ForegroundColor Green
 Write-Host "Downloading $asset ..." -ForegroundColor Cyan
